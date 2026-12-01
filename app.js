@@ -22,6 +22,19 @@ function pct(f) {
   const p = f * 100;
   return Math.abs(p) < 10 && Math.abs(p - Math.round(p)) > 0.05 ? String(Math.round(p * 10) / 10).replace('.', ',') + '%' : Math.round(p) + '%';
 }
+/** Parse 1.234,5 / 1,5 / 0.5 / 1.000 (thousands) into a number. */
+function parseNum(str) {
+  let t = String(str ?? '').trim().replace(/[^\d.,-]/g, '');
+  if (!t) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if ((t.match(/\./g) || []).length > 1 || /^\d{1,3}\.\d{3}$/.test(t)) t = t.replace(/\./g, '');
+  const n = parseFloat(t); return isFinite(n) ? n : 0;
+}
+function fmtNum(n, maxDec = 4) {
+  const neg = n < 0, a = Math.abs(n), int = Math.floor(a + 1e-9), dec = a - int;
+  let d = dec > 1e-9 ? dec.toFixed(maxDec).slice(2).replace(/0+$/, '') : '';
+  return (neg ? '-' : '') + group3(int) + (d ? ',' + d : '');
+}
 const parseMoney = s => parseInt(String(s).replace(/\D/g, ''), 10) || 0;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -85,6 +98,8 @@ const I = {
   sliders: sv('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
   copy: sv('<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>'),
   heart: sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'),
+  coins: sv('<ellipse cx="9" cy="6.5" rx="6" ry="2.5"/><path d="M3 6.5v4c0 1.4 2.7 2.5 6 2.5M3 10.5v4c0 1.4 2.7 2.5 6 2.5"/><ellipse cx="15" cy="13" rx="6" ry="2.5"/><path d="M9 13v4.5c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V13"/>'),
+  refresh: sv('<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>'),
   bs: sv('<path d="M21 6H9l-6 6 6 6h12z"/><path d="M17 10l-4 4M13 10l4 4"/>'),
 };
 
@@ -96,14 +111,21 @@ const GCOLOR = { income: 'var(--income)', savings: 'var(--savings)', needs: 'var
 const PALETTE = ['#2A9D8F', '#E9A23B', '#5B6CDB', '#E76F51', '#4BA3C7', '#9C6ADE', '#8AB17D', '#D96C9A', '#6D8299', '#C9A227'];
 const DEFAULT_DESC = ['Lunch', 'Coffee', 'Groceries', 'Gojek / Grab', 'Parking', 'Online shopping'];
 const CARRIED = 'Carried over';
-const APP_VERSION = '1.3';
+const DEFAULT_GROUPS = ['Cash & bank', 'Forex', 'Gold', 'Stocks', 'Mutual funds', 'Crypto', 'Property', 'Other'];
+const KINDS = [['idr', 'Amount in rupiah'], ['forex', 'Foreign currency'], ['gold', 'Gold (grams)'], ['units', 'Units × price (stocks, crypto…)']];
+/** Starting guesses only, marked as estimates until updated. IDR per 1 unit; GOLD is IDR per gram. */
+function defaultRates() {
+  const r = { USD: 16300, SGD: 12500, EUR: 18800, JPY: 107, AUD: 10600, MYR: 3700, CNY: 2250, GBP: 21800, GOLD: 2300000 };
+  return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { rate: v, at: null, src: 'estimate' }]));
+}
+const APP_VERSION = '1.4';
 
 let S = null; // the whole saved state
 const UI = { tab: 'summary', page: null, month: ymNow(), reviewMonth: ymAdd(ymNow(), -1), sheet: null, locked: false, lastRoute: '' };
 
 function emptyState() {
   return {
-    v: 2, nextId: 1, accounts: [], cats: [], budgets: {}, txns: [], bills: [], billPaid: {}, subs: [], subCharged: {}, subSkipped: {}, goals: [], debts: [], templates: [], cardPays: [],
+    v: 3, assets: [], assetGroups: DEFAULT_GROUPS.slice(), rates: defaultRates(), assetHistory: {}, nextId: 1, accounts: [], cats: [], budgets: {}, txns: [], bills: [], billPaid: {}, subs: [], subCharged: {}, subSkipped: {}, goals: [], debts: [], templates: [], cardPays: [],
     settings: { payday: 25, theme: 'system', alerts: true, descriptions: DEFAULT_DESC.slice(), reviews: {}, pin: null },
   };
 }
@@ -188,6 +210,14 @@ function seedLists(withExample) {
   S.debts = [
     { id: nid(), person: 'Andi', amount: 200000, lent: true, date: addDays(td, -5), due: null, note: 'Dinner split', settled: false },
     { id: nid(), person: 'Sinta', amount: 150000, lent: false, date: addDays(td, -2), due: addDays(td, 7), note: 'Concert ticket', settled: false },
+  ];
+  S.assets = [
+    { id: nid(), name: 'BCA Tahapan', group: 'Cash & bank', kind: 'idr', value: 12500000, note: '' },
+    { id: nid(), name: 'US dollars (cash)', group: 'Forex', kind: 'forex', cur: 'USD', qty: 500, note: '' },
+    { id: nid(), name: 'Singapore dollars', group: 'Forex', kind: 'forex', cur: 'SGD', qty: 200, note: '' },
+    { id: nid(), name: 'Antam gold bar', group: 'Gold', kind: 'gold', qty: 10, note: '' },
+    { id: nid(), name: 'BBCA shares', group: 'Stocks', kind: 'units', qty: 500, price: 9500, note: '' },
+    { id: nid(), name: 'Reksa dana pasar uang', group: 'Mutual funds', kind: 'idr', value: 5000000, note: '' },
   ];
   S.templates = [
     { id: nid(), name: 'Kopi', amount: 25000, cat: ids.Food, acc: bca, method: 'qris' },
@@ -274,6 +304,25 @@ function runSubscriptions() {
 function unlinkTxn(id) {
   Object.keys(S.billPaid).forEach(k => { if (S.billPaid[k] === id) delete S.billPaid[k]; });
   Object.keys(S.subCharged).forEach(k => { if (S.subCharged[k] === id) { delete S.subCharged[k]; S.subSkipped[k] = true; } });
+}
+/* ---- assets ---- */
+const rateOf = code => S.rates[code]?.rate || 0;
+function assetValue(a) {
+  if (a.kind === 'forex') return Math.round((a.qty || 0) * rateOf(a.cur));
+  if (a.kind === 'gold') return Math.round((a.qty || 0) * (a.price || rateOf('GOLD')));
+  if (a.kind === 'units') return Math.round((a.qty || 0) * (a.price || 0));
+  return Math.round(a.value || 0);
+}
+const assetsTotal = () => sum(S.assets, assetValue);
+function assetDetail(a) {
+  if (a.kind === 'forex') return `${a.cur} ${fmtNum(a.qty)} × ${rp(rateOf(a.cur))}`;
+  if (a.kind === 'gold') return `${fmtNum(a.qty)} g × ${rp(a.price || rateOf('GOLD'))}${a.price ? '' : '/g'}`;
+  if (a.kind === 'units') return `${fmtNum(a.qty)} × ${rp(a.price || 0)}`;
+  return a.note || 'Rupiah';
+}
+function recordAssetHistory() {
+  const t = assetsTotal(), k = ymNow();
+  if (S.assets.length && S.assetHistory[k] !== t) { S.assetHistory[k] = t; persist(); }
 }
 const owedToYou = () => sum(S.debts.filter(x => x.lent && !x.settled), x => x.amount);
 const youOwe = () => sum(S.debts.filter(x => !x.lent && !x.settled), x => x.amount);
@@ -407,7 +456,7 @@ function header(title) {
 const subHeader = title => `<header class="subtop"><button class="icon-btn" data-a="back" aria-label="Back">${I.back}</button><h1>${title}</h1></header>`;
 function nav() {
   const t = (id, label, ic) => `<button class="tab ${UI.tab === id ? 'on' : ''}" data-a="tab" data-t="${id}"><span class="pillbg">${I[ic]}</span>${label}</button>`;
-  return `<nav class="nav">${t('budget', 'Budget', 'wallet')}${t('summary', 'Summary', 'pie')}<button class="add" data-a="spend" aria-label="Add spending">${I.plus}</button>${t('spending', 'Spending', 'receipt')}${t('report', 'Report', 'chart')}</nav>`;
+  return `<nav class="nav">${t('budget', 'Budget', 'wallet')}${t('summary', 'Summary', 'pie')}<button class="add" data-a="spend" aria-label="Add spending">${I.plus}</button>${t('spending', 'Spending', 'receipt')}${t('report', 'Report', 'chart')}${t('assets', 'Assets', 'coins')}</nav>`;
 }
 
 /* ================= Budget tab ================= */
@@ -563,6 +612,36 @@ function reportView() {
   const months = MONTHS.map((m, i) => `${yr}-${pad(i + 1)}`);
   const ys = sum(months, spent), yi = sum(months, incomeB), ysv = sum(months, savingsB);
   html += card(`${yr} spending trend`, `Spent ${rp(ys)} this year · saved ${rp(ysv)} of ${rp(yi)} income (${pct(ratio(ysv, yi))})`, columns(months.map((k, i) => ({ label: MONTHS[i][0], on: k === ym, top: k === ym && spent(k) ? compact(spent(k)) : '', vals: [{ v: spent(k), c: k === ym ? 'var(--wants)' : 'color-mix(in srgb, var(--wants) 45%, transparent)' }, { v: expenseB(k), c: 'var(--line2)' }] }))) + `<div class="row small muted" style="margin-top:10px;gap:14px"><span class="row" style="gap:6px">${dot('var(--wants)')}Spent</span><span class="row" style="gap:6px">${dot('var(--line2)')}Budget</span></div>`);
+  return html;
+}
+
+/* ================= Assets tab ================= */
+function assetsView() {
+  const total = assetsTotal();
+  recordAssetHistory();
+  const usedCur = [...new Set(S.assets.filter(a => a.kind === 'forex').map(a => a.cur))];
+  const usesGold = S.assets.some(a => a.kind === 'gold' && !a.price);
+  const lastAt = Object.values(S.rates).map(r => r.at).filter(Boolean).sort().pop();
+  let html = `<section class="card hero"><div class="small" style="font-weight:600">Total assets</div><div class="big">${rp(total)}</div><div class="small">${S.assets.length} ${S.assets.length === 1 ? 'item' : 'items'} · everything converted to rupiah${lastAt ? ` · rates from ${dayShort(lastAt.slice(0, 10))}` : ''}</div></section>`;
+  html += `<button class="btn" style="margin-bottom:14px" data-a="editAsset" data-id="0">${I.plus}Add asset</button>`;
+  const groups = [...S.assetGroups, ...new Set(S.assets.map(a => a.group).filter(g => !S.assetGroups.includes(g)))];
+  const gv = groups.map((g, i) => ({ name: g, v: sum(S.assets.filter(a => a.group === g), assetValue), c: PALETTE[i % PALETTE.length] })).filter(x => x.v > 0);
+  if (total > 0) html += card('What you own', 'Share of total assets by group', `<div class="donut-wrap">${donut(gv, { size: 140, thick: 24, label: 'Total', value: compact(total) })}<div class="legend">${gv.map(x => `<div class="li">${dot(x.c)}<span class="n">${esc(x.name)}</span>${pill(pct(ratio(x.v, total)))}</div>`).join('')}</div></div>`);
+  groups.forEach((g, gi) => {
+    const items = S.assets.filter(a => a.group === g);
+    if (!items.length) return;
+    const v = sum(items, assetValue), col = PALETTE[gi % PALETTE.length];
+    html += `<section class="card"><div class="between"><h2 class="row" style="gap:8px">${dot(col)}${esc(g)}</h2><b>${rp(v)}</b></div><div class="sub">${pct(ratio(v, total))} of your assets</div><div class="list">${items.map(a => `<button class="it" style="width:100%;text-align:left" data-a="editAsset" data-id="${a.id}"><div class="grow"><div class="t ellip">${esc(a.name)}</div><div class="s ellip">${esc(assetDetail(a))}</div></div><div class="right"><div class="amt">${rp(assetValue(a))}</div><div class="tiny muted">${pct(ratio(assetValue(a), total))}</div></div></button>`).join('')}</div></section>`;
+  });
+  if (!S.assets.length) html += card('', '', empty('Add what you own now: rupiah savings, US dollars, gold, stocks, mutual funds, crypto, property…'));
+  const rateCodes = [...usedCur, ...(usesGold || S.assets.some(a => a.kind === 'gold') ? ['GOLD'] : [])];
+  const shownCodes = rateCodes.length ? rateCodes : ['USD', 'GOLD'];
+  html += card('Exchange rates', 'Used to convert forex and gold into rupiah. Tap a rate to type your own (for example your bank or Antam price). Works offline with the last saved rate.',
+    `<div class="list">${shownCodes.map(c => { const r = S.rates[c] || {}; return `<button class="it" style="width:100%;text-align:left" data-a="editRate" data-v="${c}"><div class="grow"><div class="t">${c === 'GOLD' ? 'Gold, 1 gram' : `1 ${c}`}</div><div class="s">${r.src === 'estimate' || !r.rate ? '<span class="c-warn">Estimate, please update</span>' : `${r.src === 'manual' ? 'Typed by you' : 'Online rate'}${r.at ? ' · ' + dayShort(r.at.slice(0, 10)) : ''}`}</div></div><div class="amt">${r.rate ? rp(r.rate) : 'Not set'}</div></button>`; }).join('')}</div><button class="btn tonal" style="margin-top:10px" data-a="updateRates">${I.refresh}Update rates online</button><p class="tiny muted" style="margin:8px 0 0">Online gold is the world spot price converted to rupiah per gram; shop prices like Antam are usually a little higher.</p>`);
+  const yr = ymY(ymNow());
+  const hist = MONTHS.map((m, i) => { const k = `${yr}-${pad(i + 1)}`; return { label: m[0], on: k === ymNow(), top: k === ymNow() && S.assetHistory[k] ? compact(S.assetHistory[k]) : '', vals: [{ v: S.assetHistory[k] || 0, c: 'var(--savings)' }] }; });
+  if (Object.keys(S.assetHistory).length) html += card(`${yr} total by month`, 'Your total assets as last seen in each month', columns(hist));
+  html += card('Asset groups', 'Rename, add or remove the groups', `<div class="list">${S.assetGroups.map((g, i) => `<div class="it"><div class="grow">${esc(g)}</div><button class="icon-btn" data-a="editGroup" data-id="${i}" aria-label="Edit">${I.edit}</button><button class="icon-btn" data-a="delGroup" data-id="${i}" aria-label="Remove">${I.trash}</button></div>`).join('')}</div><button class="link" data-a="editGroup" data-new="1">${I.plus}Add group</button>`);
   return html;
 }
 
@@ -755,15 +834,15 @@ function budgetAlert(t, ym) {
 function openForm(spec) { UI.sheet = { kind: 'form', ...spec }; renderSheet(); setTimeout(() => $('#sheet .input')?.focus(), 250); }
 function formSheet(sp) {
   const v = sp.values || {};
-  const f = sp.fields.map(x => {
+  const f = sp.fields.filter(x => !x.when || x.when(v)).map(x => {
     const val = v[x.k];
     if (x.type === 'toggle') return `<label class="toggle"><span><div>${x.label}</div>${x.help ? `<div class="small muted">${x.help}</div>` : ''}</span><span class="sw"><input type="checkbox" name="${x.k}" ${val ? 'checked' : ''}><i></i></span></label>`;
     let input;
-    if (x.type === 'select') input = `<select class="input" name="${x.k}">${x.opts.map(([ov, ol]) => `<option value="${esc(ov)}" ${String(ov) === String(val ?? '') ? 'selected' : ''}>${esc(ol)}</option>`).join('')}</select>`;
+    if (x.type === 'select') input = `<select class="input" name="${x.k}" ${x.refresh ? 'data-refresh="1"' : ''}>${x.opts.map(([ov, ol]) => `<option value="${esc(ov)}" ${String(ov) === String(val ?? '') ? 'selected' : ''}>${esc(ol)}</option>`).join('')}</select>`;
     else if (x.type === 'money') input = `<input class="input" name="${x.k}" inputmode="numeric" data-money placeholder="Rp 0" value="${val ? 'Rp ' + group3(val) : ''}">`;
     else if (x.type === 'date') input = `<input class="input" type="date" name="${x.k}" value="${val || ''}">`;
     else if (x.type === 'day') input = `<input class="input" name="${x.k}" inputmode="numeric" maxlength="2" value="${val || ''}" placeholder="1–31">`;
-    else input = `<input class="input" name="${x.k}" value="${esc(val ?? '')}" placeholder="${esc(x.ph || '')}" maxlength="60" autocomplete="off">`;
+    else input = `<input class="input" name="${x.k}" value="${esc(val ?? '')}" placeholder="${esc(x.ph || '')}" maxlength="60" autocomplete="off" ${x.dec ? 'inputmode="decimal"' : ''}>`;
     return `<div class="field"><label>${x.label}</label>${input}${x.help ? `<div class="tiny muted" style="margin-top:4px">${x.help}</div>` : ''}</div>`;
   }).join('');
   return `<div class="overlay" data-a="overlay"><div class="panel"><div class="ph"><button class="icon-btn" data-a="closeSheet" aria-label="Close">${I.x}</button><h2>${sp.title}</h2></div>${sp.note ? `<p class="small muted" style="margin:0 0 12px">${sp.note}</p>` : ''}<form id="gform">${f}<div class="btns" style="margin-top:8px"><button class="btn" type="submit">${sp.saveLabel || 'Save'}</button>${sp.onDelete ? `<button class="btn danger" type="button" data-a="formDelete">${I.trash}${sp.deleteLabel || 'Delete'}</button>` : ''}</div></form></div></div>`;
@@ -772,6 +851,7 @@ function readForm(sp) {
   const fm = $('#gform'), out = {};
   sp.fields.forEach(x => {
     const el = fm.elements[x.k];
+    if (!el) return;
     if (x.type === 'toggle') out[x.k] = el.checked;
     else if (x.type === 'money') out[x.k] = parseMoney(el.value);
     else if (x.type === 'day') out[x.k] = clamp(parseInt(el.value, 10) || 1, 1, 31);
@@ -856,6 +936,73 @@ function editSub(id) {
     },
     onDelete: sb ? () => commit(() => { S.subs = S.subs.filter(x => x !== sb); S.txns.forEach(t => { if (t.sub === sb.id) delete t.sub; }); Object.keys(S.subCharged).concat(Object.keys(S.subSkipped)).filter(k => k.startsWith(sb.id + '|')).forEach(k => { delete S.subCharged[k]; delete S.subSkipped[k]; }); }) : null,
     deleteLabel: 'Delete subscription (keeps past spending)',
+  });
+}
+function editAsset(id) {
+  const a = S.assets.find(x => x.id === id);
+  const guessKind = g => /forex|valas|currency/i.test(g) ? 'forex' : /gold|emas/i.test(g) ? 'gold' : /stock|saham|crypto|fund|reksa/i.test(g) ? 'units' : 'idr';
+  const v0 = a ? { ...a, qtyS: a.qty != null ? fmtNum(a.qty) : '', priceS: a.price ? group3(a.price) : '' } : { group: S.assetGroups[0], kind: guessKind(S.assetGroups[0] || ''), cur: 'USD' };
+  openForm({
+    title: a ? 'Edit asset' : 'New asset', values: v0,
+    fields: [
+      { k: 'name', label: 'Name', ph: 'BCA savings, USD cash, Antam 10 g…' },
+      { k: 'group', label: 'Group', type: 'select', opts: [...new Set([...S.assetGroups, ...(a ? [a.group] : [])])].map(g => [g, g]), refresh: true },
+      { k: 'kind', label: 'How to value it', type: 'select', opts: KINDS, refresh: true },
+      { k: 'value', label: 'Amount', type: 'money', when: v => v.kind === 'idr' },
+      { k: 'cur', label: 'Currency code', ph: 'USD, SGD, EUR, JPY…', when: v => v.kind === 'forex', help: 'Three-letter code. Converted with the rate on the Assets tab.' },
+      { k: 'qtyS', label: 'How much', type: 'text', dec: true, when: v => v.kind !== 'idr', ph: '1.000 or 2,5', help: 'For gold: grams. For stocks: number of shares. For crypto: coins.' },
+      { k: 'priceS', label: 'Price per unit in rupiah', type: 'text', dec: true, when: v => v.kind === 'units' || v.kind === 'gold', help: 'For gold, leave empty to use the gold rate on the Assets tab.' },
+      { k: 'note', label: 'Note (optional)' },
+    ],
+    onSave: v => {
+      if (!v.name) return toastFalse('Give it a name');
+      const rec = { name: v.name, group: v.group, kind: v.kind, note: v.note || '' };
+      if (v.kind === 'idr') rec.value = v.value || 0;
+      else {
+        rec.qty = parseNum(v.qtyS);
+        if (v.kind === 'forex') { rec.cur = (v.cur || 'USD').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); if (!S.rates[rec.cur]) S.rates[rec.cur] = { rate: 0, at: null, src: 'estimate' }; }
+        if (v.kind === 'units' || v.kind === 'gold') rec.price = Math.round(parseNum(v.priceS)) || 0;
+      }
+      commit(() => { if (a) { ['value', 'qty', 'cur', 'price'].forEach(k => delete a[k]); Object.assign(a, rec); } else S.assets.push({ id: nid(), ...rec }); });
+      if (rec.kind === 'forex' && !rateOf(rec.cur)) toast(`Set the ${rec.cur} rate on the Assets tab`);
+    },
+    onDelete: a ? () => commit(() => { S.assets = S.assets.filter(x => x !== a); }) : null,
+  });
+}
+function editRate(code) {
+  const r = S.rates[code] || {};
+  openForm({
+    title: code === 'GOLD' ? 'Gold price per gram' : `Rate for 1 ${code}`, values: { rate: r.rate || 0 },
+    fields: [{ k: 'rate', label: code === 'GOLD' ? 'Rupiah per gram' : `Rupiah for 1 ${code}`, type: 'money' }],
+    onSave: v => { if (!v.rate) return toastFalse('Enter the rate'); commit(() => { S.rates[code] = { rate: v.rate, at: new Date().toISOString(), src: 'manual' }; }); },
+  });
+}
+async function updateRates() {
+  if (!navigator.onLine) return toast("You're offline. Using the last saved rates.");
+  toast('Updating rates…');
+  const at = new Date().toISOString();
+  let got = 0, usd = 0;
+  try {
+    const r = await fetch('https://open.er-api.com/v6/latest/IDR', { cache: 'no-store' }).then(x => x.json());
+    if (r && r.rates) {
+      const codes = new Set([...Object.keys(S.rates).filter(c => c !== 'GOLD'), ...S.assets.filter(a => a.kind === 'forex').map(a => a.cur)]);
+      codes.forEach(c => { const per = r.rates[c]; if (per > 0) { S.rates[c] = { rate: Math.round((1 / per) * 100) / 100, at, src: 'online' }; got++; } });
+      if (r.rates.USD > 0) usd = 1 / r.rates.USD;
+    }
+  } catch (e) { console.warn('fx', e); }
+  try {
+    const g = await fetch('https://api.gold-api.com/price/XAU', { cache: 'no-store' }).then(x => x.json());
+    if (!usd) usd = rateOf('USD');
+    if (g && g.price > 0 && usd > 0) { S.rates.GOLD = { rate: Math.round((g.price / 31.1035) * usd), at, src: 'online' }; got++; }
+  } catch (e) { console.warn('gold', e); }
+  persist(); rerender();
+  toast(got ? `Updated ${got} ${got === 1 ? 'rate' : 'rates'}` : "Couldn't reach the rate service. Kept the saved rates.");
+}
+function editGroup(i, isNew) {
+  const old = S.assetGroups[i];
+  openForm({
+    title: isNew ? 'New group' : 'Rename group', values: { g: isNew ? '' : old }, fields: [{ k: 'g', label: 'Group name', ph: 'Deposits, Bonds, Pension…' }],
+    onSave: v => { if (!v.g) return toastFalse('Type a name'); commit(() => { if (isNew) { if (!S.assetGroups.includes(v.g)) S.assetGroups.push(v.g); } else { S.assetGroups[i] = v.g; S.assets.forEach(a => { if (a.group === old) a.group = v.g; }); } }); },
   });
 }
 function editGoal(id) {
@@ -955,6 +1102,11 @@ const A = {
   },
   unpayBill: el => { const b = S.bills.find(x => x.id === +el.dataset.id), k = b.id + '|' + ymNow(), tid = S.billPaid[k]; commit(() => { S.txns = S.txns.filter(t => t.id !== tid); delete S.billPaid[k]; }); toast('Marked unpaid and removed from spending'); },
   editGoal: el => editGoal(+el.dataset.id),
+  editAsset: el => editAsset(+el.dataset.id),
+  editRate: el => editRate(el.dataset.v),
+  updateRates: () => updateRates(),
+  editGroup: el => editGroup(+el.dataset.id, !!el.dataset.new),
+  delGroup: el => { const i = +el.dataset.id, g = S.assetGroups[i], n = S.assets.filter(a => a.group === g).length; if (n) return toast(`Move or remove the ${n} ${n === 1 ? 'item' : 'items'} in ${g} first`); commit(() => S.assetGroups.splice(i, 1)); },
   editSub: el => editSub(+el.dataset.id),
   subCharge: el => { const sb = S.subs.find(x => x.id === +el.dataset.id); let tx; commit(() => { tx = chargeSub(sb, ymNow()); }); budgetAlert(tx, ymNow()); },
   subUndo: el => { const sb = S.subs.find(x => x.id === +el.dataset.id), k = sb.id + '|' + ymNow(), tid = S.subCharged[k]; commit(() => { S.txns = S.txns.filter(t => t.id !== tid); unlinkTxn(tid); }); toast(`Removed this month's ${sb.name} charge`); },
@@ -1015,7 +1167,7 @@ const A = {
 function describe(d) {
   const months = [...new Set((d.txns || []).map(t => String(t.date).slice(0, 7)))].sort();
   const span = months.length ? (months.length === 1 ? monthLong(months[0]) : `${monthLong(months[0])} – ${monthLong(months[months.length - 1])}`) : 'no months';
-  return `${(d.txns || []).length} spending records (${span}), ${(d.accounts || []).length} accounts, ${(d.cats || []).length} budget lines, ${Object.keys(d.budgets || {}).length} budget amounts, ${(d.goals || []).length} goals`;
+  return `${(d.txns || []).length} spending records (${span}), ${(d.accounts || []).length} accounts, ${(d.cats || []).length} budget lines, ${Object.keys(d.budgets || {}).length} budget amounts, ${(d.goals || []).length} goals, ${(d.assets || []).length} assets`;
 }
 /** Tap handler: the file is built before any waiting so iPhone still treats it as a tap (needed for the share sheet). */
 function backup() {
@@ -1041,9 +1193,11 @@ function fromBackup(data) {
   const st = Object.assign(base, data);
   delete st.backup; delete st.welcome;
   st.settings = Object.assign(emptyState().settings, data.settings || {});
-  ['accounts', 'cats', 'txns', 'bills', 'goals', 'debts', 'templates', 'cardPays', 'subs'].forEach(k => { if (!Array.isArray(st[k])) st[k] = []; });
-  ['budgets', 'billPaid', 'subCharged', 'subSkipped'].forEach(k => { if (!st[k] || typeof st[k] !== 'object') st[k] = {}; });
-  const maxId = Math.max(0, ...['accounts', 'cats', 'txns', 'bills', 'goals', 'debts', 'templates', 'cardPays', 'subs'].flatMap(k => st[k].map(x => +x.id || 0)));
+  ['accounts', 'cats', 'txns', 'bills', 'goals', 'debts', 'templates', 'cardPays', 'subs', 'assets'].forEach(k => { if (!Array.isArray(st[k])) st[k] = []; });
+  if (!Array.isArray(st.assetGroups) || !st.assetGroups.length) st.assetGroups = DEFAULT_GROUPS.slice();
+  st.rates = Object.assign(defaultRates(), data.rates || {});
+  ['budgets', 'billPaid', 'subCharged', 'subSkipped', 'assetHistory'].forEach(k => { if (!st[k] || typeof st[k] !== 'object') st[k] = {}; });
+  const maxId = Math.max(0, ...['accounts', 'cats', 'txns', 'bills', 'goals', 'debts', 'templates', 'cardPays', 'subs', 'assets'].flatMap(k => st[k].map(x => +x.id || 0)));
   st.nextId = Math.max(+st.nextId || 1, maxId + 1);
   if (!st.v) st.v = 1;
   return st;
@@ -1112,6 +1266,11 @@ document.addEventListener('change', e => {
   const el = e.target, c = el.dataset.c;
   if (el.dataset.i === 'f_date') { const h = $('#f_hint'); if (h) h.innerHTML = spendHint(); }
   if (c === 'budget') commit(() => { const k = el.dataset.id + '|' + UI.month, v = parseMoney(el.value); if (v > 0) S.budgets[k] = v; else delete S.budgets[k]; });
+  if (el.dataset.refresh && UI.sheet?.kind === 'form') {
+    const s = UI.sheet, cur = readForm(s);
+    if (el.name === 'group' && s.title === 'New asset') { const g = cur.group || ''; cur.kind = /forex|valas|currency/i.test(g) ? 'forex' : /gold|emas/i.test(g) ? 'gold' : /stock|saham|crypto|fund|reksa/i.test(g) ? 'units' : 'idr'; }
+    s.values = { ...s.values, ...cur }; renderSheet();
+  }
   if (c === 'alerts') commit(() => { S.settings.alerts = el.checked; });
   if (c === 'restore' && el.files[0]) { restore(el.files[0]); el.value = ''; }
 });
@@ -1156,8 +1315,8 @@ function render(top = false) {
     html = ({ settings: settingsView, bills: billsView, subs: subsView, goals: goalsView, debts: debtsView, review: reviewView }[UI.page] || summaryView)();
   } else {
     route = UI.tab;
-    const titles = { budget: 'Budgeting', summary: 'Summary', spending: 'Spending', report: 'Report' };
-    html = header(titles[UI.tab]) + ({ budget: budgetView, summary: summaryView, spending: spendingView, report: reportView }[UI.tab])() + nav();
+    const titles = { budget: 'Budgeting', summary: 'Summary', spending: 'Spending', report: 'Report', assets: 'Assets' };
+    html = header(titles[UI.tab]) + ({ budget: budgetView, summary: summaryView, spending: spendingView, report: reportView, assets: assetsView }[UI.tab])() + nav();
   }
   app.className = UI.page || S.welcome || UI.locked ? 'sub' : '';
   app.innerHTML = html;
@@ -1175,7 +1334,8 @@ function toast(msg) {
 /* ================= start ================= */
 /** v1 -> v2: bills charged to a credit card become subscriptions. */
 function migrate() {
-  if (S.v >= 2) return;
+  if (S.v < 3) { if (!Array.isArray(S.assets)) S.assets = []; if (!Array.isArray(S.assetGroups) || !S.assetGroups.length) S.assetGroups = DEFAULT_GROUPS.slice(); S.rates = Object.assign(defaultRates(), S.rates || {}); S.assetHistory = S.assetHistory || {}; }
+  if (S.v >= 2) { if (S.v < 3) { S.v = 3; persist(); } return; }
   const ym = ymNow();
   S.bills.filter(b => isCard(b.acc) || b.method === 'card').forEach(b => {
     const sb = { id: nid(), name: b.name, amount: b.amount, day: b.due, cat: b.cat, acc: b.acc, start: subDate({ day: b.due }, ym), active: true };
@@ -1184,7 +1344,7 @@ function migrate() {
     S.subs.push(sb);
     S.bills = S.bills.filter(x => x !== b);
   });
-  S.v = 2; persist();
+  S.v = 3; persist();
 }
 function autoCharge() {
   if (!S || S.welcome) return;
@@ -1196,7 +1356,7 @@ function autoCharge() {
   if (saved && saved.v) { S = Object.assign(emptyState(), saved); S.settings = Object.assign(emptyState().settings, saved.settings); migrate(); }
   else { S = emptyState(); S.welcome = true; }
   const h = location.hash.slice(1);
-  if (['budget', 'summary', 'spending', 'report'].includes(h)) UI.tab = h;
+  if (['budget', 'summary', 'spending', 'report', 'assets'].includes(h)) UI.tab = h;
   if (S.settings.pin) UI.locked = true;
   UI.snapshot = !!(await loadSnapshot());
   autoCharge();

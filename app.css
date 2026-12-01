@@ -172,9 +172,9 @@ svg { display: block; }
 
 /* bottom nav */
 .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--card); border-top: 1px solid var(--line);
-  padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px); display: grid; grid-template-columns: repeat(5, 1fr); align-items: end; }
-.nav .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); padding: 2px 0; }
-.nav .tab .pillbg { width: 58px; height: 30px; border-radius: 15px; display: grid; place-items: center; }
+  padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px); display: grid; grid-template-columns: repeat(6, 1fr); align-items: end; }
+.nav .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); padding: 2px 0; }
+.nav .tab .pillbg { width: 50px; height: 30px; border-radius: 15px; display: grid; place-items: center; }
 .nav .tab.on { color: var(--text); font-weight: 600; }
 .nav .tab.on .pillbg { background: var(--pc); color: var(--onpc); }
 .nav .add { justify-self: center; width: 60px; height: 60px; border-radius: 30px; background: var(--primary); color: var(--onprimary); display: grid; place-items: center; margin-bottom: 4px; box-shadow: 0 4px 14px rgba(47, 95, 143, .35); }
