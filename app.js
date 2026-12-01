@@ -96,6 +96,7 @@ const GCOLOR = { income: 'var(--income)', savings: 'var(--savings)', needs: 'var
 const PALETTE = ['#2A9D8F', '#E9A23B', '#5B6CDB', '#E76F51', '#4BA3C7', '#9C6ADE', '#8AB17D', '#D96C9A', '#6D8299', '#C9A227'];
 const DEFAULT_DESC = ['Lunch', 'Coffee', 'Groceries', 'Gojek / Grab', 'Parking', 'Online shopping'];
 const CARRIED = 'Carried over';
+const APP_VERSION = '1.3';
 
 let S = null; // the whole saved state
 const UI = { tab: 'summary', page: null, month: ymNow(), reviewMonth: ymAdd(ymNow(), -1), sheet: null, locked: false, lastRoute: '' };
@@ -670,9 +671,9 @@ function settingsView() {
   html += card('Quick add', 'One-tap spending shown at the top of the + form', `<div class="list">${S.templates.map(t => editRow(`${t.name} · ${rp(t.amount)}`, `${esc(catName(t.cat))} · ${esc(accName(t.acc))} · ${methodLabel(t.method)}`, 'editTpl', t.id)).join('')}</div>${addBtn('Add quick add', 'editTpl')}`);
   html += card('Alerts', '', `<label class="toggle"><span><div>Budget alerts</div><div class="small muted">Shows a message when a category reaches 80% and 100% of its budget</div></span><span class="sw"><input type="checkbox" data-c="alerts" ${st.alerts ? 'checked' : ''}><i></i></span></label>`);
   html += card('App lock', st.pin ? 'Tabung asks for your PIN when it opens' : 'Ask for a PIN when Tabung opens', st.pin ? `<div class="btns"><button class="btn tonal" data-a="setPin">${I.lock}Change PIN</button><button class="btn danger" data-a="removePin">Turn off app lock</button></div>` : `<button class="btn tonal" data-a="setPin">${I.lock}Set a PIN</button>`);
-  html += card('Backup', "Your data lives only on this phone. Save a backup file now and then (for example to iCloud Drive) so you don't lose it if Safari's data is cleared.", `<div class="btns"><button class="btn tonal" data-a="backup">${I.down}Save backup file</button><label class="btn outline">${I.up}Restore from backup<input type="file" accept="application/json,.json" data-c="restore" hidden></label></div>`);
+  html += card('Backup', "Your data lives only on this phone, and the home-screen app keeps its own copy separate from Safari. Save a backup file now and then (for example to iCloud Drive).", `<div class="small" style="margin-bottom:10px">On this phone now: ${describe(S)}.</div><div class="btns"><button class="btn tonal" data-a="backup">${I.down}Save backup file</button><label class="btn outline">${I.up}Restore from backup<input type="file" data-c="restore" hidden></label>${UI.snapshot ? `<button class="btn outline" data-a="undoRestore">${I.back3}Undo last restore</button>` : ''}</div>`);
   html += card('Data', '', `<div class="btns"><button class="btn danger" data-a="clearMoney">Clear all budgets and spending</button><button class="btn danger" data-a="eraseAll">Erase everything and start over</button></div>`);
-  html += card('About Tabung on iPhone', '', `<p class="small muted" style="margin:0">Works fully offline once opened; nothing is sent to any server. The home-screen widget and background notifications from the Android app aren't available for iPhone web apps, so bill reminders and budget alerts appear inside the app. Subscriptions are recorded when you open Tabung on or after their renewal day. Face ID isn't used; the app lock uses a PIN.</p><p class="tiny muted" style="margin:8px 0 0">Version 1.2 (web)</p>`);
+  html += card('About Tabung on iPhone', '', `<p class="small muted" style="margin:0">Works fully offline once opened; nothing is sent to any server. The home-screen widget and background notifications from the Android app aren't available for iPhone web apps, so bill reminders and budget alerts appear inside the app. Subscriptions are recorded when you open Tabung on or after their renewal day. Face ID isn't used; the app lock uses a PIN.</p><p class="tiny muted" style="margin:8px 0 0">Version ${APP_VERSION} (web)</p>`);
   return html;
 }
 
@@ -792,6 +793,7 @@ function renderSheet() {
   if (s.kind === 'spend') el.innerHTML = spendSheet();
   else if (s.kind === 'form') el.innerHTML = formSheet(s);
   else if (s.kind === 'pin') el.innerHTML = pinSheet();
+  else if (s.kind === 'backupDone') el.innerHTML = `<div class="overlay" data-a="overlay"><div class="panel"><div class="ph"><button class="icon-btn" data-a="closeSheet" aria-label="Close">${I.x}</button><h2>Your backup file</h2></div><p class="small" style="margin:0 0 14px">Tap <b>Download</b>, then save it to Files. If nothing happens, tap <b>Copy backup text</b> and paste it into a note; you can restore from a saved text file too.</p><div class="btns"><a class="btn" href="${s.url}" download="${s.name}">${I.down}Download ${esc(s.name)}</a><button class="btn outline" data-a="copyBackup">${I.copy}Copy backup text</button></div></div></div>`;
   else if (s.kind === 'confirm') el.innerHTML = `<div class="overlay" data-a="overlay"><div class="panel"><div class="ph"><h2>${s.title}</h2></div><p class="small" style="margin:0 0 16px">${s.text}</p><div class="btns"><button class="btn" style="background:var(--bad);color:#fff" data-a="confirmYes">${s.yesLabel}</button><button class="btn outline" data-a="closeSheet">Cancel</button></div></div></div>`;
   const p = el.querySelector('.panel'); if (p && s.keepScroll) p.scrollTop = keep;
   s.keepScroll = true;
@@ -1004,27 +1006,88 @@ const A = {
   clearMoney: () => confirmSheet('Clear all budgets and spending?', 'Accounts, categories, bills, goals and debts stay. This cannot be undone, so save a backup first if unsure.', 'Clear', () => { commit(() => { S.budgets = {}; S.txns = []; S.billPaid = {}; S.cardPays = []; S.settings.reviews = {}; }); toast('Cleared'); }),
   eraseAll: () => confirmSheet('Erase everything?', 'All data on this phone is deleted and Tabung starts fresh. This cannot be undone.', 'Erase', () => { S = emptyState(); S.welcome = true; persist(); UI.page = null; UI.tab = 'summary'; render(true); }),
   backup: () => backup(),
+  undoRestore: () => undoRestore(),
+  copyBackup: async () => { try { await navigator.clipboard.writeText(UI.sheet.json); toast('Backup copied'); } catch { toast('Copy failed'); } },
   start: el => { const ex = el.dataset.v === 'example'; S = emptyState(); seedLists(ex); delete S.welcome; autoCharge(); persist(); UI.tab = ex ? 'summary' : 'budget'; render(true); if (!ex) toast('Fill in your income and budgets for this month'); },
 };
 
-async function backup() {
-  await writeNow();
+/** A short description of what a saved state holds, shown before restoring. */
+function describe(d) {
+  const months = [...new Set((d.txns || []).map(t => String(t.date).slice(0, 7)))].sort();
+  const span = months.length ? (months.length === 1 ? monthLong(months[0]) : `${monthLong(months[0])} – ${monthLong(months[months.length - 1])}`) : 'no months';
+  return `${(d.txns || []).length} spending records (${span}), ${(d.accounts || []).length} accounts, ${(d.cats || []).length} budget lines, ${Object.keys(d.budgets || {}).length} budget amounts, ${(d.goals || []).length} goals`;
+}
+/** Tap handler: the file is built before any waiting so iPhone still treats it as a tap (needed for the share sheet). */
+function backup() {
+  clearTimeout(saveTimer); writeNow();
   const name = `tabung-backup-${today()}.json`;
-  const blob = new Blob([JSON.stringify(S)], { type: 'application/json' });
-  try {
-    const file = new File([blob], name, { type: 'application/json' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Tabung backup' }); return; }
-  } catch (e) { if (e.name === 'AbortError') return; }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const json = JSON.stringify({ ...S, backup: { app: 'Tabung', version: APP_VERSION, at: new Date().toISOString() } });
+  const blob = new Blob([json], { type: 'application/json' });
+  const file = new File([blob], name, { type: 'application/json' });
+  const fallback = () => {
+    const url = URL.createObjectURL(blob);
+    UI.sheet = { kind: 'backupDone', url, name, json };
+    renderSheet();
+  };
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: 'Tabung backup' })
+      .then(() => toast('Backup saved. Keep the file in Files or iCloud Drive.'))
+      .catch(e => { if (e.name !== 'AbortError') fallback(); });
+  } else fallback();
+}
+/** Turn any older backup into the current shape (fills missing lists, runs migrations). */
+function fromBackup(data) {
+  const base = emptyState();
+  const st = Object.assign(base, data);
+  delete st.backup; delete st.welcome;
+  st.settings = Object.assign(emptyState().settings, data.settings || {});
+  ['accounts', 'cats', 'txns', 'bills', 'goals', 'debts', 'templates', 'cardPays', 'subs'].forEach(k => { if (!Array.isArray(st[k])) st[k] = []; });
+  ['budgets', 'billPaid', 'subCharged', 'subSkipped'].forEach(k => { if (!st[k] || typeof st[k] !== 'object') st[k] = {}; });
+  const maxId = Math.max(0, ...['accounts', 'cats', 'txns', 'bills', 'goals', 'debts', 'templates', 'cardPays', 'subs'].flatMap(k => st[k].map(x => +x.id || 0)));
+  st.nextId = Math.max(+st.nextId || 1, maxId + 1);
+  if (!st.v) st.v = 1;
+  return st;
 }
 async function restore(file) {
+  let data;
   try {
-    const data = JSON.parse(await file.text());
-    if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.txns) || !data.settings) throw new Error('not a Tabung backup');
-    confirmSheet('Restore this backup?', `Replaces everything on this phone with the backup (${data.txns.length} spending records).`, 'Restore', () => { S = Object.assign(emptyState(), data); S.settings = Object.assign(emptyState().settings, data.settings); persist(); UI.page = null; render(true); toast('Backup restored'); });
-  } catch (e) { toast("Couldn't read that file: " + e.message); }
+    const text = (await file.text()).replace(/^﻿/, '').trim();
+    data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || !Array.isArray(data.txns) || !Array.isArray(data.accounts)) throw new Error("this doesn't look like a Tabung backup");
+  } catch (e) { toast("Couldn't read that file: " + e.message); return; }
+  const when = data.backup?.at ? ` saved ${dateFull(data.backup.at.slice(0, 10))}` : '';
+  const warn = data.txns.length < S.txns.length ? `<br><br><b class="c-bad">Heads up: this backup has fewer spending records than this phone now (${S.txns.length}).</b>` : '';
+  confirmSheet('Restore this backup?', `The backup${when} holds ${describe(data)}.<br><br>It replaces what's on this phone now (${describe(S)}). You can undo this afterwards in Settings.${warn}`, 'Restore', async () => {
+    await saveSnapshot();
+    S = fromBackup(data);
+    migrate(); runSubscriptions();
+    await writeNow();
+    UI.page = null; UI.tab = 'summary'; render(true);
+    toast(`Backup restored: ${S.txns.length} spending records`);
+  });
+}
+/** Keep a copy of the current data before a restore, so it can be undone. */
+async function saveSnapshot() {
+  try {
+    const db = await idb();
+    await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put({ at: new Date().toISOString(), state: JSON.parse(JSON.stringify(S)) }, 'beforeRestore'); t.oncomplete = res; t.onerror = () => rej(t.error); });
+    UI.snapshot = true;
+  } catch (e) { console.warn(e); }
+}
+async function loadSnapshot() {
+  try {
+    const db = await idb();
+    return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get('beforeRestore'); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
+  } catch { return null; }
+}
+async function undoRestore() {
+  const snap = await loadSnapshot();
+  if (!snap) return toast('Nothing to undo');
+  confirmSheet('Undo the last restore?', `Puts back the data from before the restore (${describe(snap.state)}).`, 'Undo restore', async () => {
+    await saveSnapshot.call(null); // the restored data becomes the new "before" copy, so this can be flipped back
+    S = fromBackup(snap.state); migrate();
+    await writeNow(); UI.page = null; render(true); toast('Restore undone');
+  });
 }
 
 /* ================= events ================= */
@@ -1135,6 +1198,7 @@ function autoCharge() {
   const h = location.hash.slice(1);
   if (['budget', 'summary', 'spending', 'report'].includes(h)) UI.tab = h;
   if (S.settings.pin) UI.locked = true;
+  UI.snapshot = !!(await loadSnapshot());
   autoCharge();
   render(true);
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
