@@ -1,5 +1,5 @@
 // Tabung service worker: keeps the whole app on the phone so it opens with no internet.
-const VERSION = 'tabung-web-1.5.0';
+const VERSION = 'tabung-web-1.6.0';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'icons/mark.png', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 

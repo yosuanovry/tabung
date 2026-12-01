@@ -272,3 +272,6 @@ input[type="date"].input { display: flex; align-items: center; }
 .cheer { font-size: 12.5px; margin-top: 6px; font-weight: 600; }
 [data-theme="bunny"] #toast { background: #7A1F4A; }
 .top .brand { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#saved { position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: 50%; transform: translate(-50%, -6px); z-index: 90; background: var(--good); color: #fff;
+  font-size: 12px; font-weight: 650; padding: 4px 11px; border-radius: 12px; opacity: 0; pointer-events: none; transition: .2s; }
+#saved.on { opacity: .95; transform: translate(-50%, 0); }

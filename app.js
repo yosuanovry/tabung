@@ -118,7 +118,7 @@ function defaultRates() {
   const r = { USD: 16300, SGD: 12500, EUR: 18800, JPY: 107, AUD: 10600, MYR: 3700, CNY: 2250, GBP: 21800, GOLD: 2300000 };
   return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { rate: v, at: null, src: 'estimate' }]));
 }
-const APP_VERSION = '1.5';
+const APP_VERSION = '1.6';
 
 let S = null; // the whole saved state
 const UI = { tab: 'report', rview: 'plan', page: null, month: ymNow(), reviewMonth: ymAdd(ymNow(), -1), sheet: null, locked: false, lastRoute: '' };
@@ -136,24 +136,55 @@ function idb() {
   return dbp || (dbp = new Promise((res, rej) => {
     const r = indexedDB.open('tabung', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kv');
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const db = r.result;
+      // iPhone can drop the database connection while the app sleeps; reopen next time.
+      db.onclose = () => { dbp = null; };
+      db.onversionchange = () => { db.close(); dbp = null; };
+      res(db);
+    };
+    r.onerror = () => { dbp = null; rej(r.error); };
   }));
 }
-async function loadState() {
-  try {
-    const db = await idb();
-    return await new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get('state'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
-  } catch (e) { console.warn('IndexedDB unavailable', e); return null; }
+const LS_KEY = 'tabung-state';
+async function idbGet(key) {
+  const db = await idb();
+  return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
 }
-let saveTimer = null;
-function persist() { clearTimeout(saveTimer); saveTimer = setTimeout(writeNow, 120); }
-async function writeNow() {
+async function idbPut(key, val) {
+  const db = await idb();
+  return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(val, key); t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('aborted')); });
+}
+/** Load from IndexedDB and the localStorage mirror; whichever was saved last wins. */
+async function loadState() {
+  let a = null, b = null;
+  for (let i = 0; i < 2 && !a; i++) { try { a = await idbGet('state'); } catch (e) { console.warn('IndexedDB read', e); dbp = null; } }
+  try { const raw = localStorage.getItem(LS_KEY); if (raw) b = JSON.parse(raw); } catch (e) { console.warn('mirror read', e); }
+  if (a && b) return (b.savedAt || 0) > (a.savedAt || 0) ? b : a;
+  return a || b;
+}
+let saveTimer = null, saveChain = Promise.resolve(), savedFlashTimer = null;
+/** Save right away (on the next tick, so several changes in one tap become one write). */
+function persist() { if (!saveTimer) saveTimer = setTimeout(writeNow, 0); }
+function writeNow() {
   clearTimeout(saveTimer); saveTimer = null;
-  try {
-    const db = await idb();
-    await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(S, 'state'); t.oncomplete = res; t.onerror = () => rej(t.error); });
-  } catch (e) { toast('Could not save on this device: ' + e.message); }
+  if (!S) return saveChain;
+  S.savedAt = Date.now();
+  const snap = JSON.parse(JSON.stringify(S));
+  let mirrored = false;
+  try { localStorage.setItem(LS_KEY, JSON.stringify(snap)); mirrored = true; } catch (e) { console.warn('mirror write', e); }
+  saveChain = saveChain.then(async () => {
+    for (let i = 0; i < 3; i++) {
+      try { await idbPut('state', snap); flashSaved(); return; } catch (e) { console.warn('IndexedDB write', e); dbp = null; await new Promise(r => setTimeout(r, 150)); }
+    }
+    if (mirrored) flashSaved(); else toast('Could not save on this device. Make a backup in Settings.');
+  });
+  return saveChain;
+}
+function flashSaved() {
+  const el = document.getElementById('saved');
+  if (!el) return;
+  el.classList.add('on'); clearTimeout(savedFlashTimer); savedFlashTimer = setTimeout(() => el.classList.remove('on'), 1200);
 }
 /** Apply a change, save it, redraw. */
 function commit(fn) { fn(); persist(); rerender(); }
@@ -1269,6 +1300,7 @@ document.addEventListener('input', e => {
     const isAmount = el.dataset.i === 'f_amount' || el.closest('#gform');
     el.value = n ? (isAmount ? 'Rp ' : '') + group3(n) : '';
   }
+  if (el.dataset.c === 'budget') { const k = el.dataset.id + '|' + UI.month, v = parseMoney(el.value); if (v > 0) S.budgets[k] = v; else delete S.budgets[k]; persist(); }
   if (el.dataset.i === 'f_amount') { F.amountS = el.value.replace(/^Rp /, ''); const b = $('[data-a="f_save"]'); if (b) b.disabled = !(parseMoney(F.amountS) > 0 && F.cat); const h = $('#f_hint'); if (h) h.innerHTML = spendHint(); }
   if (el.dataset.i === 'f_desc') F.desc = el.value;
   if (el.dataset.i === 'f_date') { F.date = el.value || today(); }
@@ -1289,8 +1321,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.da
 window.addEventListener('popstate', e => { UI.page = e.state?.page || null; if (UI.sheet) closeSheet(); render(true); });
 
 let hiddenAt = 0;
+window.addEventListener('pagehide', () => { if (S) writeNow(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); if (saveTimer) writeNow(); }
+  if (document.hidden) { hiddenAt = Date.now(); if (S) writeNow(); }
   else if (S?.settings?.pin && Date.now() - hiddenAt > 60000) { UI.locked = true; pinEntry = ''; closeSheet(); render(); }
   else if (S && !document.hidden) { autoCharge(); rerender(); } // date may have changed
 });
