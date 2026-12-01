@@ -118,10 +118,10 @@ function defaultRates() {
   const r = { USD: 16300, SGD: 12500, EUR: 18800, JPY: 107, AUD: 10600, MYR: 3700, CNY: 2250, GBP: 21800, GOLD: 2300000 };
   return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { rate: v, at: null, src: 'estimate' }]));
 }
-const APP_VERSION = '1.4';
+const APP_VERSION = '1.5';
 
 let S = null; // the whole saved state
-const UI = { tab: 'summary', page: null, month: ymNow(), reviewMonth: ymAdd(ymNow(), -1), sheet: null, locked: false, lastRoute: '' };
+const UI = { tab: 'report', rview: 'plan', page: null, month: ymNow(), reviewMonth: ymAdd(ymNow(), -1), sheet: null, locked: false, lastRoute: '' };
 
 function emptyState() {
   return {
@@ -456,7 +456,7 @@ function header(title) {
 const subHeader = title => `<header class="subtop"><button class="icon-btn" data-a="back" aria-label="Back">${I.back}</button><h1>${title}</h1></header>`;
 function nav() {
   const t = (id, label, ic) => `<button class="tab ${UI.tab === id ? 'on' : ''}" data-a="tab" data-t="${id}"><span class="pillbg">${I[ic]}</span>${label}</button>`;
-  return `<nav class="nav">${t('budget', 'Budget', 'wallet')}${t('summary', 'Summary', 'pie')}<button class="add" data-a="spend" aria-label="Add spending">${I.plus}</button>${t('spending', 'Spending', 'receipt')}${t('report', 'Report', 'chart')}${t('assets', 'Assets', 'coins')}</nav>`;
+  return `<nav class="nav">${t('budget', 'Budget', 'wallet')}${t('spending', 'Spending', 'receipt')}<button class="add" data-a="spend" aria-label="Add spending">${I.plus}</button>${t('report', 'Report', 'chart')}${t('assets', 'Assets', 'coins')}</nav>`;
 }
 
 /* ================= Budget tab ================= */
@@ -505,8 +505,8 @@ function budgetView() {
 }
 
 /* ================= Summary tab ================= */
-function summaryView() {
-  const ym = UI.month, inc = incomeB(ym), td = today();
+function summaryHead() {
+  const td = today();
   const pay = nextPayday(td), days = diffDays(td, pay);
   const lastPay = ymDay(ymAdd(pay.slice(0, 7), -1), S.settings.payday);
   const period = Math.max(1, diffDays(lastPay, pay));
@@ -514,7 +514,11 @@ function summaryView() {
   html += `<section class="card hero"><div class="row"><div class="av" style="background:var(--primary);color:var(--onprimary);width:46px;height:46px;border-radius:23px">${I.cash}</div><div><b style="font-size:18px">${days === 0 ? 'Payday is today' : `Next payday in ${days} ${days === 1 ? 'day' : 'days'}`}</b><div class="small">${dayLong(pay)}</div></div></div>${bar(1 - days / period, 'var(--primary)', null, 'thick')}</section>`;
   const due = billsDueSoon();
   if (due.length) html += `<button class="hint warn" style="width:100%;text-align:left" data-a="go" data-p="bills">${I.cal}<span><b>${due.length === 1 ? '1 bill' : due.length + ' bills'} due soon:</b> ${due.map(b => esc(b.name) + ' ' + compact(b.amount)).join(', ')}</span></button>`;
-  html += monthSel(ym);
+  return html;
+}
+function summaryView() {
+  const ym = UI.month, inc = incomeB(ym);
+  let html = '';
   const g3 = ['needs', 'wants', 'savings'];
   html += `<div class="tiles">${g3.map(g => `<div class="tile"><div class="lbl" style="color:${GCOLOR[g]}">${GROUPS[g]}</div><div class="val">${pct(ratio(groupBudget(g, ym), inc))}</div><div class="note">${compact(groupBudget(g, ym))}</div></div>`).join('')}</div>`;
 
@@ -585,9 +589,15 @@ function txnRow(t) {
 }
 
 /* ================= Report tab ================= */
+/** Report tab: the old Summary (plan) and Report (actual) behind one switch. */
+function reportTab() {
+  const v = UI.rview || 'plan';
+  const sw = `<div class="seg" style="margin-bottom:14px">${[['plan', 'Plan', 'pie'], ['actual', 'Actual', 'chart']].map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-a="rview" data-v="${k}">${I[ic]}${l}</button>`).join('')}</div>`;
+  return summaryHead() + monthSel(UI.month) + sw + (v === 'plan' ? summaryView() : reportView());
+}
 function reportView() {
   const ym = UI.month, inc = incomeB(ym), sav = savingsB(ym), sp = spent(ym), rem = remaining(ym);
-  let html = monthSel(ym);
+  let html = '';
   const tile = (c, l, v, n) => `<div class="tile"><div class="lbl">${dot(c)}${l}</div><div class="val m ${v < 0 ? 'c-bad' : ''}">${rp(v)}</div><div class="note">${n}</div></div>`;
   html += `<div class="tiles two">${tile('var(--income)', 'Total income', inc, `${cats('income').filter(c => budget(c.id, ym)).length} sources`)}${tile('var(--savings)', 'Savings', sav, `${pct(ratio(sav, inc))} of income`)}${tile('var(--wants)', 'Spending', sp, `${pct(ratio(sp, inc))} of income`)}${tile('var(--good)', 'Remaining', rem, `${pct(ratio(rem, inc))} of income`)}</div>`;
   html += card(`Tips for ${monthName(ym)}`, 'Based on your income, budget and spending', tips(spendingInsights(ym)));
@@ -651,7 +661,7 @@ function billsView() {
   const paidN = S.bills.filter(b => billPaid(b, ym)).length;
   const total = sum(S.bills, b => b.amount), paidV = sum(S.bills.filter(b => billPaid(b, ym)), b => b.amount);
   let html = subHeader('Bills & subscriptions');
-  html += card(`${monthLong(ym)}`, `${paidN} of ${S.bills.length} paid`, `<div class="row" style="align-items:baseline;gap:6px"><span class="big">${rp(paidV)}</span><span class="small muted">of ${rp(total)}</span></div>${bar(ratio(paidV, total), 'var(--good)', null, 'thick')}<div class="small muted">Marking a bill paid also records it as spending. On iPhone, reminders show here and on the Summary tab when a bill is due within 3 days.</div>`);
+  html += card(`${monthLong(ym)}`, `${paidN} of ${S.bills.length} paid`, `<div class="row" style="align-items:baseline;gap:6px"><span class="big">${rp(paidV)}</span><span class="small muted">of ${rp(total)}</span></div>${bar(ratio(paidV, total), 'var(--good)', null, 'thick')}<div class="small muted">Marking a bill paid also records it as spending. On iPhone, reminders show here and on the Report tab when a bill is due within 3 days.</div>`);
   html += `<button class="hint" style="width:100%;text-align:left" data-a="go" data-p="subs">${I.card}<span>Card subscriptions like Netflix are on the <b>Subscriptions</b> page and are recorded automatically.</span></button>`;
   const sorted = S.bills.slice().sort((a, b) => a.due - b.due);
   html += sorted.map(b => {
@@ -899,7 +909,7 @@ function editCategory(id, g) {
   const grp = c ? c.group : g;
   openForm({
     title: c ? `Edit ${GROUPS[grp].toLowerCase()} line` : `New ${grp === 'income' ? 'income source' : GROUPS[grp].toLowerCase() + ' category'}`, values: c || { acc: banks()[0]?.id ?? null },
-    fields: [{ k: 'name', label: 'Name' }, { k: 'acc', label: 'Account', type: 'select', num: true, opts: accOpts(), help: 'Which account this money sits in (used on the Summary tab).' }],
+    fields: [{ k: 'name', label: 'Name' }, { k: 'acc', label: 'Account', type: 'select', num: true, opts: accOpts(), help: 'Which account this money sits in (used on the Report tab, Plan view).' }],
     onSave: v => { if (!v.name) return toastFalse('Give it a name'); commit(() => { if (c) Object.assign(c, v); else S.cats.push({ id: nid(), group: grp, ...v }); }); },
   });
 }
@@ -1063,6 +1073,7 @@ const A = {
   tab: el => { UI.tab = el.dataset.t; UI.page = null; history.replaceState({}, '', '#' + UI.tab); render(true); },
   go: el => { UI.page = el.dataset.p; history.pushState({ page: UI.page }, '', '#' + UI.page); render(true); },
   back: () => { if (history.state?.page) history.back(); else { UI.page = null; render(true); } },
+  rview: el => { UI.rview = el.dataset.v; render(); },
   month: el => { UI.month = ymAdd(UI.month, +el.dataset.d); render(); },
   rmonth: el => { UI.reviewMonth = ymAdd(UI.reviewMonth, +el.dataset.d); render(); },
   spend: () => openSpend(null),
@@ -1156,11 +1167,11 @@ const A = {
   confirmYes: () => { const s = UI.sheet; closeSheet(); s.onYes(); },
   formDelete: () => { const s = UI.sheet; closeSheet(); s.onDelete(); },
   clearMoney: () => confirmSheet('Clear all budgets and spending?', 'Accounts, categories, bills, goals and debts stay. This cannot be undone, so save a backup first if unsure.', 'Clear', () => { commit(() => { S.budgets = {}; S.txns = []; S.billPaid = {}; S.cardPays = []; S.settings.reviews = {}; }); toast('Cleared'); }),
-  eraseAll: () => confirmSheet('Erase everything?', 'All data on this phone is deleted and Tabung starts fresh. This cannot be undone.', 'Erase', () => { S = emptyState(); S.welcome = true; persist(); UI.page = null; UI.tab = 'summary'; render(true); }),
+  eraseAll: () => confirmSheet('Erase everything?', 'All data on this phone is deleted and Tabung starts fresh. This cannot be undone.', 'Erase', () => { S = emptyState(); S.welcome = true; persist(); UI.page = null; UI.tab = 'report'; render(true); }),
   backup: () => backup(),
   undoRestore: () => undoRestore(),
   copyBackup: async () => { try { await navigator.clipboard.writeText(UI.sheet.json); toast('Backup copied'); } catch { toast('Copy failed'); } },
-  start: el => { const ex = el.dataset.v === 'example'; S = emptyState(); seedLists(ex); delete S.welcome; autoCharge(); persist(); UI.tab = ex ? 'summary' : 'budget'; render(true); if (!ex) toast('Fill in your income and budgets for this month'); },
+  start: el => { const ex = el.dataset.v === 'example'; S = emptyState(); seedLists(ex); delete S.welcome; autoCharge(); persist(); UI.tab = ex ? 'report' : 'budget'; render(true); if (!ex) toast('Fill in your income and budgets for this month'); },
 };
 
 /** A short description of what a saved state holds, shown before restoring. */
@@ -1216,7 +1227,7 @@ async function restore(file) {
     S = fromBackup(data);
     migrate(); runSubscriptions();
     await writeNow();
-    UI.page = null; UI.tab = 'summary'; render(true);
+    UI.page = null; UI.tab = 'report'; render(true);
     toast(`Backup restored: ${S.txns.length} spending records`);
   });
 }
@@ -1316,7 +1327,7 @@ function render(top = false) {
   } else {
     route = UI.tab;
     const titles = { budget: 'Budgeting', summary: 'Summary', spending: 'Spending', report: 'Report', assets: 'Assets' };
-    html = header(titles[UI.tab]) + ({ budget: budgetView, summary: summaryView, spending: spendingView, report: reportView, assets: assetsView }[UI.tab])() + nav();
+    html = header(titles[UI.tab]) + ({ budget: budgetView, spending: spendingView, report: reportTab, assets: assetsView }[UI.tab])() + nav();
   }
   app.className = UI.page || S.welcome || UI.locked ? 'sub' : '';
   app.innerHTML = html;
@@ -1356,7 +1367,7 @@ function autoCharge() {
   if (saved && saved.v) { S = Object.assign(emptyState(), saved); S.settings = Object.assign(emptyState().settings, saved.settings); migrate(); }
   else { S = emptyState(); S.welcome = true; }
   const h = location.hash.slice(1);
-  if (['budget', 'summary', 'spending', 'report', 'assets'].includes(h)) UI.tab = h;
+  if (h === 'summary') UI.tab = 'report'; else if (['budget', 'spending', 'report', 'assets'].includes(h)) UI.tab = h;
   if (S.settings.pin) UI.locked = true;
   UI.snapshot = !!(await loadSnapshot());
   autoCharge();
