@@ -84,6 +84,7 @@ const I = {
   back3: sv('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
   sliders: sv('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'),
   copy: sv('<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>'),
+  heart: sv('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'),
   bs: sv('<path d="M21 6H9l-6 6 6 6h12z"/><path d="M17 10l-4 4M13 10l4 4"/>'),
 };
 
@@ -334,6 +335,30 @@ function spendingInsights(ym) {
   return out;
 }
 
+/* ================= bunny theme bits ================= */
+const isBunny = () => S?.settings?.theme === 'bunny';
+/** Our own bunny doodle: round face, one floppy ear, buck teeth. */
+function bunny(size = 48, wink = false) {
+  const o = '#4A2B3A';
+  return `<svg class="bunny" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">
+  <g stroke="${o}" stroke-width="2" stroke-linejoin="round">
+    <path d="M20 27C14 18 13 6 18 3c5-2 9 9 9 21" fill="#fff"/><path d="M19.5 22C17 15 16.5 8 18.5 6.5c2-1 4.5 7 5 15" fill="#FFB3CF" stroke="none"/>
+    <path d="M37 25c2-10 8-19 14-17 5 2 1 10-9 20" fill="#fff"/><path d="M40 23c2-7 6-12 9.5-11.5 2.5 1-.5 6-7 12" fill="#FFB3CF" stroke="none"/>
+    <ellipse cx="32" cy="41" rx="21" ry="17.5" fill="#fff"/>
+  </g>
+  ${wink ? `<path d="M22 38.5q3-2.5 6 0" stroke="${o}" stroke-width="2.2" fill="none" stroke-linecap="round"/>` : `<circle cx="25" cy="38" r="2.8" fill="${o}"/><circle cx="26" cy="37" r=".9" fill="#fff"/>`}
+  <circle cx="39" cy="38" r="2.8" fill="${o}"/><circle cx="40" cy="37" r=".9" fill="#fff"/>
+  <ellipse cx="19.5" cy="45" rx="4" ry="2.6" fill="#FF9EC4" opacity=".7"/><ellipse cx="44.5" cy="45" rx="4" ry="2.6" fill="#FF9EC4" opacity=".7"/>
+  <path d="M30 42.5h4l-2 2.2z" fill="#F0679E" stroke="#F0679E" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M32 44.7v1.6M28.5 46q3.5 3 3.5 0q0 3 3.5 0" stroke="${o}" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+  <rect x="30.2" y="47" width="3.6" height="3.6" rx=".8" fill="#fff" stroke="${o}" stroke-width="1.3"/><path d="M32 47v3.6" stroke="${o}" stroke-width="1"/>
+</svg>`;
+}
+const QUIPS = ['Every rupiah is a carrot saved 🥕', 'Hop, save, repeat 🐰', 'Some bunny is good with money ✨', 'No hare-brained spending today', 'Carrots in, carrots out 🥕', 'You’re doing bunny-tastic 💖', 'Ears up, budget on 🐰'];
+const quip = () => QUIPS[(new Date().getDate() + (UI.tab || '').length) % QUIPS.length];
+const BUNNY_TOAST = ['Hop hop! ', 'Nom nom! ', 'Yay! ', 'Boing! '];
+const empty = t => isBunny() ? `<div class="empty">${bunny(56, true)}<p>${t}</p></div>` : `<p class="small muted" style="margin:0">${t}</p>`;
+
 /* ================= small UI pieces ================= */
 const tipIcon = { good: I.check, info: I.bulb, warn: I.warn, bad: I.alert };
 const tipBg = { good: 'var(--goodbg);color:var(--good)', info: 'var(--infobg);color:var(--primary)', warn: 'var(--warnbg);color:#B98500', bad: 'var(--badbg);color:var(--badtext)' };
@@ -376,7 +401,7 @@ const legendBelow = (items, total, money = compact) => `<div class="legend below
 
 /* ================= header & nav ================= */
 function header(title) {
-  return `<header class="top"><img class="logo" src="icons/mark.png" alt=""><div class="tt"><div class="brand">Tabung</div><h1>${title}</h1></div><button class="icon-btn" data-a="go" data-p="settings" aria-label="Settings">${I.gear}</button></header>`;
+  return `<header class="top">${isBunny() ? bunny(44) : '<img class="logo" src="icons/mark.png" alt="">'}<div class="tt"><div class="brand">${isBunny() ? quip() : 'Tabung'}</div><h1>${title}</h1></div><button class="icon-btn" data-a="go" data-p="settings" aria-label="Settings">${I.gear}</button></header>`;
 }
 const subHeader = title => `<header class="subtop"><button class="icon-btn" data-a="back" aria-label="Back">${I.back}</button><h1>${title}</h1></header>`;
 function nav() {
@@ -424,7 +449,7 @@ function budgetView() {
   ['income', 'savings', 'needs', 'wants'].forEach(g => {
     const total = groupBudget(g, ym);
     const rows = cats(g).map(c => `<div class="it between"><div class="grow"><div class="ellip">${esc(c.name)}</div>${g !== 'income' && (spentBy(c.id, ym) || subsFor(c.id)) ? `<div class="tiny muted">${[spentBy(c.id, ym) ? `Spent ${compact(spentBy(c.id, ym))}` : '', subsFor(c.id) ? `<span class="${subsFor(c.id) > budget(c.id, ym) ? 'c-bad' : ''}">Subs ${compact(subsFor(c.id))}</span>` : ''].filter(Boolean).join(' · ')}</div>` : ''}</div><label class="money"><span>Rp</span><input inputmode="numeric" data-money data-c="budget" data-id="${c.id}" value="${budget(c.id, ym) ? group3(budget(c.id, ym)) : ''}" placeholder="0" aria-label="${esc(c.name)} budget"></label></div>`).join('');
-    html += `<section class="card plan"><div class="between"><h2>${GROUPS[g]}</h2><b style="color:${GCOLOR[g]}">${rp(total)}</b></div><div class="sub">${g === 'income' ? `${cats(g).length} sources` : `${pct(ratio(total, inc))} of income`}</div><div class="list">${rows || '<p class="small muted">Nothing here yet. Add some in Settings.</p>'}</div></section>`;
+    html += `<section class="card plan"><div class="between"><h2>${GROUPS[g]}</h2><b style="color:${GCOLOR[g]}">${rp(total)}</b></div><div class="sub">${g === 'income' ? `${cats(g).length} sources` : `${pct(ratio(total, inc))} of income`}</div><div class="list">${rows || empty('Nothing here yet. Add some in Settings.')}</div></section>`;
   });
   return html;
 }
@@ -450,7 +475,7 @@ function summaryView() {
   const lines = [...cats('savings'), ...expenseCats()].map(c => ({ name: c.name, v: budget(c.id, ym) }));
   const al = allocated(ym);
   const sl = slices(lines);
-  html += card('Budget lines', 'Each line as a share of all planned money', al ? `<div style="display:grid;place-items:center">${donut(sl, { size: 190, thick: 30, label: 'Allocated', value: compact(al) })}</div>${legendBelow(sl, al)}` : '<p class="small muted">No budget planned for this month yet.</p>');
+  html += card('Budget lines', 'Each line as a share of all planned money', al ? `<div style="display:grid;place-items:center">${donut(sl, { size: 190, thick: 30, label: 'Allocated', value: compact(al) })}</div>${legendBelow(sl, al)}` : empty('No budget planned for this month yet.'));
 
   const accRows = S.accounts.map(a => ({ a, v: sum([...cats('savings'), ...expenseCats()].filter(c => c.acc === a.id), c => budget(c.id, ym)) }));
   const noAcc = sum([...cats('savings'), ...expenseCats()].filter(c => !c.acc || !accById(c.acc)), c => budget(c.id, ym));
@@ -458,7 +483,7 @@ function summaryView() {
   html += card('By account', 'Planned savings and spending held in each account', accRows.map((r, i) => `<div style="margin-bottom:10px"><div class="between"><span>${esc(r.a.name)}</span><span class="row" style="gap:8px"><b>${rp(r.v)}</b>${pill(pct(ratio(r.v, al)))}</span></div>${bar(ratio(r.v, al), PALETTE[(i + 2) % PALETTE.length])}</div>`).join(''));
 
   const ranked = [...cats('savings'), ...expenseCats()].map(c => ({ c, v: budget(c.id, ym) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
-  html += card('Ranked by size', `Percent of total income (${rp(inc)})`, `<div class="list">${ranked.map((x, i) => `<div class="it"><div class="av" style="background:var(--sv);color:${GCOLOR[x.c.group]}">${i + 1}</div><div class="grow"><div class="t ellip">${esc(x.c.name)}</div><div class="s">${GROUPS[x.c.group]} · ${esc(accName(x.c.acc))}</div></div><div class="right"><div class="amt">${rp(x.v)}</div><div class="small" style="color:${GCOLOR[x.c.group]}">${pct(ratio(x.v, inc))}</div></div></div>`).join('') || '<p class="small muted">Nothing planned yet.</p>'}</div>`);
+  html += card('Ranked by size', `Percent of total income (${rp(inc)})`, `<div class="list">${ranked.map((x, i) => `<div class="it"><div class="av" style="background:var(--sv);color:${GCOLOR[x.c.group]}">${i + 1}</div><div class="grow"><div class="t ellip">${esc(x.c.name)}</div><div class="s">${GROUPS[x.c.group]} · ${esc(accName(x.c.acc))}</div></div><div class="right"><div class="amt">${rp(x.v)}</div><div class="small" style="color:${GCOLOR[x.c.group]}">${pct(ratio(x.v, inc))}</div></div></div>`).join('') || empty('Nothing planned yet.')}</div>`);
   return html;
 }
 
@@ -469,7 +494,7 @@ function spendingView() {
   let html = monthSel(ym);
   if (isNow) {
     const s = safeToSpend(td);
-    html += `<section class="card hero"><div class="small" style="font-weight:600">Safe to spend today</div><div class="big">${rp(s.perDay)}</div><div class="small">${s.left > 0 ? `${rp(s.left)} left over ${s.days} ${s.days === 1 ? 'day' : 'days'} · payday in ${s.toPayday} ${s.toPayday === 1 ? 'day' : 'days'}` : 'Your spending budget for this month is used up.'}</div></section>`;
+    html += `<section class="card hero"><div class="small" style="font-weight:600">Safe to spend today</div><div class="big">${rp(s.perDay)}</div><div class="small">${s.left > 0 ? `${rp(s.left)} left over ${s.days} ${s.days === 1 ? 'day' : 'days'} · payday in ${s.toPayday} ${s.toPayday === 1 ? 'day' : 'days'}` : 'Your spending budget for this month is used up.'}</div>${isBunny() && s.perDay > 0 ? `<div class="cheer">That's about ${group3(Math.floor(s.perDay / 5000))} carrots a day 🥕</div>` : isBunny() ? '<div class="cheer">Time for a carrot-only diet 🥕😅</div>' : ''}</section>`;
   }
   const f = ratio(sp, bud);
   const accChips = S.accounts.map(a => { const v = a.card ? -cardSpentIn(a.id, ym) : accountBalance(a.id, ym); return `<div class="tile" style="padding:8px 10px;min-width:84px"><div class="tiny muted ellip">${esc(a.name)}</div><b class="${v < 0 ? 'c-bad' : ''}" style="font-size:14px">${compact(v)}</b></div>`; }).join('');
@@ -478,7 +503,7 @@ function spendingView() {
   const byCat = {};
   txnsIn(ym).forEach(t => { byCat[t.cat] = (byCat[t.cat] || 0) + t.amount; });
   const sl = slices(Object.entries(byCat).map(([id, v]) => ({ name: catName(+id), v })), 6);
-  html += card('By category', '', sp ? `<div class="donut-wrap">${donut(sl, { size: 130, thick: 22, label: 'Spent', value: compact(sp) })}<div class="legend">${sl.map(s => `<div class="li">${dot(s.c)}<span class="n">${esc(s.name)}</span>${pill(pct(ratio(s.v, sp)))}</div>`).join('')}</div></div>` : '<p class="small muted">No spending recorded this month.</p>');
+  html += card('By category', '', sp ? `<div class="donut-wrap">${donut(sl, { size: 130, thick: 22, label: 'Spent', value: compact(sp) })}<div class="legend">${sl.map(s => `<div class="li">${dot(s.c)}<span class="n">${esc(s.name)}</span>${pill(pct(ratio(s.v, sp)))}</div>`).join('')}</div></div>` : empty('No spending recorded this month.'));
 
   if (cards().length) {
     const pays = S.cardPays.filter(p => p.date.startsWith(ym)).sort((a, b) => b.date.localeCompare(a.date));
@@ -491,7 +516,7 @@ function spendingView() {
   const byM = {};
   txnsIn(ym).forEach(t => { (byM[t.method] = byM[t.method] || { v: 0, n: 0 }); byM[t.method].v += t.amount; byM[t.method].n++; });
   const mRows = METHODS.filter(m => byM[m[0]]).map((m, i) => `<div style="margin-bottom:10px"><div class="between"><span class="row" style="gap:8px">${I[m[2]]}${m[1]}</span><span class="row" style="gap:8px"><span class="small muted">${rp(byM[m[0]].v)} · ${byM[m[0]].n}×</span>${pill(pct(ratio(byM[m[0]].v, sp)))}</span></div>${bar(ratio(byM[m[0]].v, sp), PALETTE[[2, 4, 3, 0, 8][METHODS.indexOf(m)]])}</div>`).join('');
-  html += card('Paid with', "Share of this month's spending by payment method", mRows || '<p class="small muted">Nothing yet.</p>');
+  html += card('Paid with', "Share of this month's spending by payment method", mRows || empty('Nothing yet.'));
 
   const nd = daysIn(ym), daily = Array.from({ length: nd }, (_, i) => sum(txnsIn(ym).filter(t => +t.date.slice(8) === i + 1), t => t.amount));
   const spentDays = daily.filter(v => v > 0).length;
@@ -501,7 +526,7 @@ function spendingView() {
   const txns = txnsIn(ym).slice().sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
   html += `<div class="sec-title"><span>Transactions</span><span class="small muted">${txns.length}</span></div>`;
   const days = [...new Set(txns.map(t => t.date))];
-  html += days.map(d => { const list = txns.filter(t => t.date === d); return card('', '', `<div class="between" style="margin-bottom:6px"><b>${dayShort(d)}</b><span class="small muted">${rp(sum(list, t => t.amount))}</span></div><div class="list">${list.map(txnRow).join('')}</div>`); }).join('') || card('', '', '<p class="small muted" style="margin:0">No spending yet. Tap + to add one.</p>');
+  html += days.map(d => { const list = txns.filter(t => t.date === d); return card('', '', `<div class="between" style="margin-bottom:6px"><b>${dayShort(d)}</b><span class="small muted">${rp(sum(list, t => t.amount))}</span></div><div class="list">${list.map(txnRow).join('')}</div>`); }).join('') || card('', '', empty('No spending yet. Tap + to add one.'));
   return html;
 }
 function txnRow(t) {
@@ -521,12 +546,12 @@ function reportView() {
 
   const ec = expenseCats().filter(c => budget(c.id, ym) || spentBy(c.id, ym));
   const legend = `<div class="row small muted" style="gap:12px;margin-bottom:10px">${dot('var(--good)')}Under 70%${dot('var(--warn)')}70–100%${dot('var(--bad)')}Over 100%</div>`;
-  html += card('Budget vs actual', "How much of each budget you've used", legend + (ec.map(c => { const b = budget(c.id, ym), s = spentBy(c.id, ym), f = b ? s / b : (s ? 2 : 0); return `<div style="margin-bottom:10px"><div class="between"><span>${esc(c.name)}</span><b class="c-${usageClass(f)}">${b ? pct(f) : '–'}</b></div><div class="small muted">${rp(s)} of ${b ? rp(b) : 'no budget'}</div>${bar(b ? f : (s ? 1 : 0), usageColor(f))}</div>`; }).join('') || '<p class="small muted">No budgets this month.</p>'));
+  html += card('Budget vs actual', "How much of each budget you've used", legend + (ec.map(c => { const b = budget(c.id, ym), s = spentBy(c.id, ym), f = b ? s / b : (s ? 2 : 0); return `<div style="margin-bottom:10px"><div class="between"><span>${esc(c.name)}</span><b class="c-${usageClass(f)}">${b ? pct(f) : '–'}</b></div><div class="small muted">${rp(s)} of ${b ? rp(b) : 'no budget'}</div>${bar(b ? f : (s ? 1 : 0), usageColor(f))}</div>`; }).join('') || empty('No budgets this month.')));
 
   const byCat = {};
   txnsIn(ym).forEach(t => { byCat[t.cat] = (byCat[t.cat] || 0) + t.amount; });
   const sl = slices(Object.entries(byCat).map(([id, v]) => ({ name: catName(+id), v })));
-  html += card('Spending by category', '', sp ? `<div style="display:grid;place-items:center">${donut(sl, { size: 190, thick: 30, label: 'Total spent', value: compact(sp) })}</div>${legendBelow(sl, sp, rp)}` : '<p class="small muted">No spending this month.</p>');
+  html += card('Spending by category', '', sp ? `<div style="display:grid;place-items:center">${donut(sl, { size: 190, thick: 30, label: 'Total spent', value: compact(sp) })}</div>${legendBelow(sl, sp, rp)}` : empty('No spending this month.'));
 
   const ndS = sum(txnsIn(ym).filter(t => catById(t.cat)?.group === 'needs'), t => t.amount);
   const wtS = sum(txnsIn(ym).filter(t => catById(t.cat)?.group === 'wants'), t => t.amount);
@@ -553,7 +578,7 @@ function billsView() {
     const p = billPaid(b, ym), dueD = billDue(b, ym), dd = diffDays(td, dueD);
     const st = p ? '<span class="c-good small">Paid</span>' : dd < 0 ? `<span class="c-bad small">Overdue ${-dd} ${dd === -1 ? 'day' : 'days'}</span>` : dd <= 3 ? `<span class="c-warn small">Due ${dd === 0 ? 'today' : `in ${dd} ${dd === 1 ? 'day' : 'days'}`}</span>` : `<span class="small muted">Due in ${dd} days</span>`;
     return `<section class="card"><div class="row"><button class="av" style="background:${p ? 'var(--goodbg);color:var(--good)' : dd <= 3 ? 'var(--warnbg);color:#B98500' : 'var(--sv);color:var(--muted)'}" data-a="editBill" data-id="${b.id}">${p ? I.check : I.cal}</button><button class="grow" style="text-align:left" data-a="editBill" data-id="${b.id}"><div class="t">${esc(b.name)}</div><div class="s">Every ${ordinal(b.due)} · ${esc(catName(b.cat))} · ${esc(accName(b.acc))}</div>${st}</button><div class="right"><div class="amt" style="margin-bottom:6px">${rp(b.amount)}</div>${p ? `<button class="btn sm tonal" data-a="unpayBill" data-id="${b.id}">Undo</button>` : `<button class="btn sm" data-a="payBill" data-id="${b.id}">Mark paid</button>`}</div></div></section>`;
-  }).join('') || card('', '', '<p class="small muted" style="margin:0">No bills yet. Add rent, internet, BPJS, subscriptions…</p>');
+  }).join('') || card('', '', empty('No bills yet. Add rent, internet, BPJS, subscriptions…'));
   html += `<button class="fab" data-a="editBill" data-id="0">${I.plus}Add bill</button>`;
   return html;
 }
@@ -571,7 +596,7 @@ function subsView() {
     else if (st === 'skipped') { status = '<span class="small muted">Skipped this month</span>'; btn = `<button class="btn sm" data-a="subCharge" data-id="${sb.id}">Charge</button>`; }
     else { status = `<span class="small ${dd <= 3 ? 'c-warn' : 'muted'}">Renews ${dd === 0 ? 'today' : dd > 0 ? `in ${dd} ${dd === 1 ? 'day' : 'days'}` : dayShort(d)}</span>`; btn = `<button class="btn sm outline" data-a="subCharge" data-id="${sb.id}">Charge now</button>`; }
     return `<section class="card" style="${sb.active ? '' : 'opacity:.6'}"><div class="row"><button class="av" style="background:var(--infobg);color:var(--primary)" data-a="editSub" data-id="${sb.id}">${I.card}</button><button class="grow" style="text-align:left" data-a="editSub" data-id="${sb.id}"><div class="t">${esc(sb.name)}</div><div class="s">Every ${ordinal(sb.day)} · ${esc(catName(sb.cat))} · ${esc(accName(sb.acc))}</div>${status}</button><div class="right"><div class="amt" style="margin-bottom:6px">${rp(sb.amount)}</div>${btn}</div></div></section>`;
-  }).join('') || card('', '', '<p class="small muted" style="margin:0">No subscriptions yet. Add Netflix, Spotify, iCloud, YouTube Premium…</p>');
+  }).join('') || card('', '', empty('No subscriptions yet. Add Netflix, Spotify, iCloud, YouTube Premium…'));
   html += `<button class="fab" data-a="editSub" data-id="0">${I.plus}Add subscription</button>`;
   return html;
 }
@@ -589,7 +614,7 @@ function goalsView() {
       plan = g.date < td ? `<span class="c-bad">Target date passed · ${rp(left)} to go</span>` : `Save ${rp(Math.ceil(left / months))} a month to reach it by ${dateFull(g.date)}`;
     } else plan = `${rp(left)} to go`;
     return `<section class="card"><div class="between"><button style="text-align:left" class="grow" data-a="editGoal" data-id="${g.id}"><div class="t" style="font-weight:700">${esc(g.name)}</div><div class="small muted">${rp(g.saved)} of ${rp(g.target)}</div></button><b style="color:var(--savings)">${pct(f)}</b></div>${bar(f, 'var(--savings)', null, 'thick')}<div class="small muted">${plan}</div><div class="row" style="margin-top:10px"><button class="btn sm" data-a="goalAdd" data-id="${g.id}">${I.plus}Add money</button><button class="btn sm outline" data-a="goalTake" data-id="${g.id}">Take out</button></div></section>`;
-  }).join('') || card('', '', '<p class="small muted" style="margin:0">Add something to save up for, like a laptop or a holiday.</p>');
+  }).join('') || card('', '', empty('Add something to save up for, like a laptop or a holiday.'));
   html += `<button class="fab" data-a="editGoal" data-id="0">${I.plus}Add goal</button>`;
   return html;
 }
@@ -598,7 +623,7 @@ function debtsView() {
   html += `<div class="tiles two"><div class="tile"><div class="lbl c-good">Owed to you</div><div class="val m">${rp(owedToYou())}</div></div><div class="tile"><div class="lbl c-bad">You owe</div><div class="val m">${rp(youOwe())}</div></div></div>`;
   const td = today();
   const row = d => `<div class="it"><button class="grow" style="text-align:left" data-a="editDebt" data-id="${d.id}"><div class="t">${esc(d.person)}</div><div class="s">${esc(d.note || (d.lent ? 'You lent' : 'You borrowed'))} · ${dateFull(d.date)}${d.due && !d.settled ? ` · <span class="${d.due < td ? 'c-bad' : ''}">due ${dateFull(d.due)}</span>` : ''}</div></button><div class="right"><div class="amt ${d.settled ? 'muted' : d.lent ? 'c-good' : 'c-bad'}" style="${d.settled ? 'text-decoration:line-through' : ''}">${rp(d.amount)}</div><button class="link" data-a="settleDebt" data-id="${d.id}">${d.settled ? 'Reopen' : 'Settled'}</button></div></div>`;
-  const sec = (title, list) => card(title, '', list.length ? `<div class="list">${list.map(row).join('')}</div>` : '<p class="small muted" style="margin:0">Nothing here.</p>');
+  const sec = (title, list) => card(title, '', list.length ? `<div class="list">${list.map(row).join('')}</div>` : empty('Nothing here.'));
   const open = S.debts.filter(d => !d.settled);
   html += sec('People who owe you', open.filter(d => d.lent));
   html += sec('People you owe', open.filter(d => !d.lent));
@@ -614,7 +639,7 @@ function reviewView() {
   let html = subHeader('Monthly review') + monthSel(ym, 'rmonth');
   html += card('', '', `<div class="small muted">Left over in ${monthName(ym)}</div><div class="big ${left < 0 ? 'c-bad' : ''}">${rp(left)}</div><div class="gap"></div><div class="between small"><span>Income</span><span>${srp(inc)}</span></div><div class="between small" style="margin-top:6px"><span>Savings</span><span style="color:var(--savings)">${srp(-sav)}</span></div><div class="between small" style="margin-top:6px"><span>Spending</span><span class="c-warn">${srp(-sp)}</span></div>`);
   const ec = expenseCats().filter(c => budget(c.id, ym) || spentBy(c.id, ym));
-  html += card('Budget by budget', 'Positive means money left in that budget', ec.map(c => { const v = budget(c.id, ym) - spentBy(c.id, ym); return `<div class="between small" style="padding:4px 0"><span>${esc(c.name)}</span><b class="${v < 0 ? 'c-bad' : 'c-good'}">${srp(v)}</b></div>`; }).join('') || '<p class="small muted">No budgets this month.</p>');
+  html += card('Budget by budget', 'Positive means money left in that budget', ec.map(c => { const v = budget(c.id, ym) - spentBy(c.id, ym); return `<div class="between small" style="padding:4px 0"><span>${esc(c.name)}</span><b class="${v < 0 ? 'c-bad' : 'c-good'}">${srp(v)}</b></div>`; }).join('') || empty('No budgets this month.'));
   let body;
   if (note) body = `<div class="hint">${I.check}<span>${esc(note)}</span></div><button class="link" data-a="reviewUndoNote">Review again</button>`;
   else if (left <= 0) body = `<p class="small muted" style="margin:0">Nothing left over to move this month.</p>`;
@@ -632,8 +657,8 @@ function settingsView() {
   const st = S.settings;
   let html = subHeader('Settings');
   if (!isStandalone()) html += `<div class="hint">${I.share}<span><b>Install on your iPhone:</b> open this page in Safari, tap the Share button, then <b>Add to Home Screen</b>. Tabung then opens full screen and works with no internet.</span></div>`;
-  const th = [['system', 'System', 'phone'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']];
-  html += card('Theme', st.theme === 'system' ? "Follows your phone's light or dark setting" : '', `<div class="seg">${th.map(([v, l, ic]) => `<button class="${st.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${st.theme === v ? I.check : I[ic]}${l}</button>`).join('')}</div>`);
+  const th = [['system', 'System', 'phone'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['bunny', 'Bunny', 'heart']];
+  html += card('Theme', st.theme === 'system' ? "Follows your phone's light or dark setting" : st.theme === 'bunny' ? 'Pink Bunny: cute, pink and a little silly 🐰' : '', `<div class="seg">${th.map(([v, l, ic]) => `<button class="${st.theme === v ? 'on' : ''}" data-a="theme" data-v="${v}">${st.theme === v ? I.check : I[ic]}${l}</button>`).join('')}</div>`);
   html += card('Payday', 'Used for the countdown and safe-to-spend', `<div class="between"><span>Day ${st.payday} of every month</span><div class="row"><button class="month" style="margin:0" data-a="payday" data-d="-1"><span class="icon-btn" style="background:var(--pc);color:var(--onpc)">−</span></button><button style="margin:0" data-a="payday" data-d="1"><span class="icon-btn" style="background:var(--pc);color:var(--onpc)">+</span></button></div></div>`);
   const editRow = (title, sub, act, id) => `<div class="it"><div class="grow"><div>${esc(title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div><button class="icon-btn" data-a="${act}" data-id="${id}" aria-label="Edit">${I.edit}</button><button class="icon-btn" data-a="${act}Del" data-id="${id}" aria-label="Remove">${I.trash}</button></div>`;
   const addBtn = (label, act, extra = '') => `<button class="link" data-a="${act}" data-id="0" ${extra}>${I.plus}${label}</button>`;
@@ -647,7 +672,7 @@ function settingsView() {
   html += card('App lock', st.pin ? 'Tabung asks for your PIN when it opens' : 'Ask for a PIN when Tabung opens', st.pin ? `<div class="btns"><button class="btn tonal" data-a="setPin">${I.lock}Change PIN</button><button class="btn danger" data-a="removePin">Turn off app lock</button></div>` : `<button class="btn tonal" data-a="setPin">${I.lock}Set a PIN</button>`);
   html += card('Backup', "Your data lives only on this phone. Save a backup file now and then (for example to iCloud Drive) so you don't lose it if Safari's data is cleared.", `<div class="btns"><button class="btn tonal" data-a="backup">${I.down}Save backup file</button><label class="btn outline">${I.up}Restore from backup<input type="file" accept="application/json,.json" data-c="restore" hidden></label></div>`);
   html += card('Data', '', `<div class="btns"><button class="btn danger" data-a="clearMoney">Clear all budgets and spending</button><button class="btn danger" data-a="eraseAll">Erase everything and start over</button></div>`);
-  html += card('About Tabung on iPhone', '', `<p class="small muted" style="margin:0">Works fully offline once opened; nothing is sent to any server. The home-screen widget and background notifications from the Android app aren't available for iPhone web apps, so bill reminders and budget alerts appear inside the app. Subscriptions are recorded when you open Tabung on or after their renewal day. Face ID isn't used; the app lock uses a PIN.</p><p class="tiny muted" style="margin:8px 0 0">Version 1.1 (web)</p>`);
+  html += card('About Tabung on iPhone', '', `<p class="small muted" style="margin:0">Works fully offline once opened; nothing is sent to any server. The home-screen widget and background notifications from the Android app aren't available for iPhone web apps, so bill reminders and budget alerts appear inside the app. Subscriptions are recorded when you open Tabung on or after their renewal day. Face ID isn't used; the app lock uses a PIN.</p><p class="tiny muted" style="margin:8px 0 0">Version 1.2 (web)</p>`);
   return html;
 }
 
@@ -661,7 +686,7 @@ function welcomeView() {
 let pinEntry = '';
 function lockView() {
   const len = S.settings.pin.len;
-  return `<div class="lock"><img src="icons/mark.png" alt=""><b style="font-size:19px">Enter your PIN</b><div class="pins" id="pins">${Array.from({ length: len }, (_, i) => `<i class="${i < pinEntry.length ? 'on' : ''}"></i>`).join('')}</div>${keypad('unlockKey')}</div>`;
+  return `<div class="lock">${isBunny() ? bunny(84) : '<img src="icons/mark.png" alt="">'}<b style="font-size:19px">${isBunny() ? 'Psst… the secret carrot code?' : 'Enter your PIN'}</b><div class="pins" id="pins">${Array.from({ length: len }, (_, i) => `<i class="${i < pinEntry.length ? 'on' : ''}"></i>`).join('')}</div>${keypad('unlockKey')}</div>`;
 }
 const keypad = act => `<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-a="${act}" data-v="${n}">${n}</button>`).join('')}<span></span><button data-a="${act}" data-v="0">0</button><button class="ghost" data-a="${act}" data-v="bs" aria-label="Delete">${I.bs}</button></div>`;
 async function hashPin(salt, pin) {
@@ -1051,7 +1076,7 @@ function applyTheme() {
   const t = S?.settings?.theme || 'system';
   if (t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t;
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  $('meta[name="theme-color"]').content = dark ? '#111312' : '#F4F7FA';
+  $('meta[name="theme-color"]').content = t === 'bunny' ? '#FFF1F6' : dark ? '#111312' : '#F4F7FA';
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
@@ -1080,7 +1105,7 @@ function render(top = false) {
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
-  t.textContent = msg; t.classList.add('on');
+  t.textContent = (isBunny() ? BUNNY_TOAST[Math.floor(Math.random() * BUNNY_TOAST.length)] : '') + msg; t.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200);
 }
 
